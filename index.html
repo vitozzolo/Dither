@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dither</title>
+<style>
+:root{--bg:#171345;--ink:#e9f0c9;--dots:conic-gradient(var(--ink) 25%,transparent 0 50%,var(--ink) 0 75%,transparent 0) 0 0/4px 4px}
+*{box-sizing:border-box;border-radius:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "Cascadia Mono",Consolas,Menlo,monospace;display:grid;grid-template-columns:320px 1fr;height:100vh}
+aside{border-right:2px solid var(--ink);overflow:auto;padding:14px}
+pre.logo{margin:0 0 12px;font:12px/1.05 Consolas,Menlo,monospace}
+h2{font-size:14px;margin:18px 0 8px;display:flex;gap:8px;align-items:center}
+h2::after{content:"";flex:1;height:10px;background:var(--dots)}
+label{display:block;margin:8px 0}
+label span{display:flex;justify-content:space-between}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:14px;background:var(--dots);margin:4px 0;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:20px;background:var(--ink);border:2px solid var(--bg);outline:2px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:8px;height:16px;border-radius:0;background:var(--ink);border:2px solid var(--bg)}
+select,button,input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--ink);padding:6px}
+button{cursor:pointer;margin-top:8px}
+button:hover{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px dashed var(--ink);outline-offset:3px}
+.row{display:flex;gap:8px;align-items:center}
+.row label{flex:1}
+input[type=color]{width:100%;height:30px;border:2px solid var(--ink);background:none;padding:2px}
+main{display:flex;align-items:center;justify-content:center;padding:20px;min-width:0;min-height:0}
+main.over{background:var(--dots)}
+canvas{max-width:100%;max-height:100%;border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink)}
+body.mobile{display:flex;flex-direction:column-reverse;height:100vh;height:100dvh;overflow:hidden}
+body.mobile aside{flex:1;min-height:0;border-right:0;border-top:2px solid var(--ink);padding-bottom:30px}
+body.mobile main{flex:0 0 48%;padding:12px}
+body.mobile pre.logo{display:none}
+body.mobile input[type=range]{height:22px;margin:8px 0;touch-action:pan-y}
+body.mobile input[type=range]::-webkit-slider-thumb{width:22px;height:30px}
+body.mobile input[type=range]::-moz-range-thumb{width:18px;height:26px}
+</style>
+</head>
+<body>
+<aside>
+<pre class="logo">
+ ___  _ _____ _  _ ___ ___
+|   \| |_   _| || | __| _ \
+| |) | | | | | __ | _||   /
+|___/|_| |_| |_||_|___|_|_\</pre>
+<button id="view">Vista smartphone</button>
+<button id="open">Apri foto</button>
+<input id="file" type="file" accept="image/*" hidden>
+<p>Oppure trascinala o incollala (Ctrl+V).</p>
+
+<h2>Stile</h2>
+<select id="mode" aria-label="Stile">
+<option value="ascii">ASCII</option>
+<option value="fs">Floyd–Steinberg</option>
+<option value="atk">Atkinson</option>
+<option value="b2">Bayer 2×2</option>
+<option value="b4">Bayer 4×4</option>
+<option value="b8">Bayer 8×8</option>
+<option value="noise">Rumore</option>
+<option value="thr">Soglia netta</option>
+</select>
+<label id="setRow"><span>Caratteri (dal vuoto al pieno)</span><input id="set" type="text" value=" .:-=+*#%@"></label>
+<div id="sliders"></div>
+
+<h2>Tema e colori</h2>
+<select id="theme" aria-label="Tema">
+<option value="#e9f0c9,#171345">Indaco</option>
+<option value="#ffffff,#000000">Bianco su nero</option>
+<option value="#000000,#ffffff">Nero su bianco</option>
+<option value="#33ff66,#001a08">Terminale verde</option>
+<option value="#ffb000,#1a0f00">Ambra</option>
+<option value="#0f380f,#9bbc0f">Game Boy</option>
+<option value="#ff8ad8,#24103f">Vaporwave</option>
+<option value="">Personalizzato</option>
+</select>
+<div class="row">
+<label>Inchiostro<input id="ink" type="color" value="#e9f0c9"></label>
+<label>Sfondo<input id="bg" type="color" value="#171345"></label>
+</div>
+<label><input id="orig" type="checkbox"> Usa i colori della foto</label>
+<label><input id="inv" type="checkbox"> Inverti</label>
+<button id="swap">Scambia colori</button>
+
+<h2>Esporta</h2>
+<button id="png">Salva PNG</button>
+<button id="copy">Copia testo ASCII</button>
+<button id="txt">Salva TXT</button>
+<button id="reset">Ripristina parametri</button>
+</aside>
+<main id="drop"><canvas id="out"></canvas></main>
+
+<script>
+const $=id=>document.getElementById(id);
+const P=[['size','Dimensione cella',2,24,1,6],['bright','Luminosità',-100,100,1,0],['contrast','Contrasto',-100,100,1,0],['gamma','Gamma',0.2,3,0.05,1],['sharp','Nitidezza',0,4,0.1,0.6],['thr','Soglia',0,1,0.01,0.5],['amount','Intensità dither',0,1.5,0.05,1],['width','Larghezza export (px)',400,3000,100,1200]];
+for(const [id,name,min,max,step,val] of P){
+  $('sliders').insertAdjacentHTML('beforeend',`<label><span>${name}<output id="${id}V">${val}</output></span><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${val}"></label>`);
+}
+const out=$('out'),ctx=out.getContext('2d');
+const tmp=document.createElement('canvas'),tx=tmp.getContext('2d',{willReadFrequently:true});
+let img=demo(),text='',queued=false;
+
+function demo(){
+  const c=document.createElement('canvas');c.width=900;c.height=700;
+  const x=c.getContext('2d');
+  let g=x.createLinearGradient(0,0,0,700);g.addColorStop(0,'#000');g.addColorStop(1,'#889');
+  x.fillStyle=g;x.fillRect(0,0,900,700);
+  x.fillStyle='#111';x.beginPath();x.ellipse(490,590,270,55,0,0,7);x.fill();
+  g=x.createRadialGradient(360,230,20,450,350,270);
+  g.addColorStop(0,'#fff');g.addColorStop(.5,'#c87850');g.addColorStop(1,'#120818');
+  x.fillStyle=g;x.beginPath();x.arc(450,350,250,0,7);x.fill();
+  return c;
+}
+function bayer(n){
+  let m=[[0]];
+  while(m.length<n){
+    const s=m.length;
+    m=Array.from({length:s*2},(_,y)=>Array.from({length:s*2},(_,x)=>4*m[y%s][x%s]+[[0,2],[3,1]][y/s|0][x/s|0]));
+  }
+  return m;
+}
+const lumHex=h=>{const n=parseInt(h.slice(1),16);return .299*(n>>16)+.587*(n>>8&255)+.114*(n&255)};
+
+function render(){
+  queued=false;
+  const v={};for(const [id] of P){v[id]=+$(id).value;$(id+'V').value=v[id]}
+  const mode=$('mode').value,ascii=mode==='ascii',ink=$('ink').value,bg=$('bg').value;
+  document.documentElement.style.setProperty('--ink',ink);
+  document.documentElement.style.setProperty('--bg',bg);
+  $('setRow').hidden=!ascii;
+  $('copy').disabled=$('txt').disabled=!ascii;
+
+  const W=v.width,H=Math.max(1,Math.round(W*img.height/img.width));
+  const fs=v.size*2,font=`${fs}px Consolas,Menlo,monospace`;
+  ctx.font=font;
+  const cw=ascii?ctx.measureText('M').width:v.size,ch=ascii?fs:v.size;
+  const w=Math.max(1,Math.floor(W/cw)),h=Math.max(1,Math.floor(H/ch));
+  tmp.width=w;tmp.height=h;
+  tx.fillStyle='#fff';tx.fillRect(0,0,w,h);
+  tx.drawImage(img,0,0,w,h);
+  const d=tx.getImageData(0,0,w,h).data;
+
+  const c=v.contrast*2.55,k=259*(c+255)/(255*(259-c));
+  const gray=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++){
+    let l=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];
+    l=(k*(l-128)+128+v.bright*1.28)/255;
+    gray[i]=Math.pow(Math.min(1,Math.max(0,l)),1/v.gamma);
+  }
+  // a = quantità di inchiostro per cella
+  const light=lumHex(ink)>=lumHex(bg),a=new Float32Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x,p=gray[i];
+    const avg=(gray[x?i-1:i]+gray[x<w-1?i+1:i]+gray[y?i-w:i]+gray[y<h-1?i+w:i])/4;
+    let l=Math.min(1,Math.max(0,p+(p-avg)*v.sharp));
+    if(!light)l=1-l;
+    a[i]=$('inv').checked?1-l:l;
+  }
+
+  out.width=w*cw;out.height=h*ch;
+  ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height);
+  ctx.fillStyle=ink;
+  const orig=$('orig').checked,color=i=>`rgb(${d[i*4]},${d[i*4+1]},${d[i*4+2]})`;
+  text='';
+
+  if(ascii){
+    const set=Array.from($('set').value||' .:-=+*#%@');
+    ctx.font=font;ctx.textBaseline='top';
+    for(let y=0;y<h;y++){
+      let line='';
+      for(let x=0;x<w;x++){
+        const i=y*w+x;
+        const q=Math.min(1,Math.max(0,a[i]+.5-v.thr));
+        const s=set[Math.round(q*(set.length-1))];
+        line+=s;
+        if(orig&&s!==' '){ctx.fillStyle=color(i);ctx.fillText(s,x*cw,y*ch)}
+      }
+      if(!orig)ctx.fillText(line,0,y*ch);
+      text+=line+'\n';
+    }
+    return;
+  }
+
+  const n=mode[0]==='b'?+mode.slice(1):0,m=n&&bayer(n);
+  const kernel=mode==='fs'?[[1,0,7/16],[-1,1,3/16],[0,1,5/16],[1,1,1/16]]
+    :mode==='atk'?[[1,0,.125],[2,0,.125],[-1,1,.125],[0,1,.125],[1,1,.125],[0,2,.125]]:null;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x;
+    let t=v.thr;
+    if(n)t+=((m[y%n][x%n]+.5)/(n*n)-.5)*v.amount;
+    if(mode==='noise'){
+      const r=Math.sin(x*12.9898+y*78.233)*43758.5453; // rumore stabile
+      t+=(r-Math.floor(r)-.5)*v.amount;
+    }
+    const on=a[i]>t?1:0;
+    if(kernel){
+      const e=(a[i]-on)*v.amount;
+      for(const [dx,dy,f] of kernel){
+        const X=x+dx,Y=y+dy;
+        if(X>=0&&X<w&&Y<h)a[Y*w+X]+=e*f;
+      }
+    }
+    if(on){if(orig)ctx.fillStyle=color(i);ctx.fillRect(x*cw,y*ch,cw,ch)}
+  }
+}
+function update(){if(!queued){queued=true;requestAnimationFrame(render)}}
+
+function load(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const url=URL.createObjectURL(f),i=new Image();
+  i.onload=()=>{img=i;URL.revokeObjectURL(url);update()};
+  i.onerror=()=>{URL.revokeObjectURL(url);alert('Formato non leggibile: prova con un JPG o PNG.')};
+  i.src=url;
+}
+function save(blob,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function setView(mobile){
+  document.body.classList.toggle('mobile',mobile);
+  $('view').textContent=mobile?'Vista desktop':'Vista smartphone';
+}
+$('view').onclick=()=>setView(!document.body.classList.contains('mobile'));
+setView(matchMedia('(max-width:700px)').matches);
+$('theme').addEventListener('input',e=>{
+  if(e.target.value)[$('ink').value,$('bg').value]=e.target.value.split(',');
+});
+for(const id of ['ink','bg'])$(id).addEventListener('input',()=>$('theme').value='');
+document.querySelector('aside').addEventListener('input',e=>{if(e.target.id!=='file')update()});
+$('open').onclick=()=>$('file').click();
+$('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+addEventListener('paste',e=>load([...e.clipboardData.files][0]));
+addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').classList.remove('over')});
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');load(e.dataTransfer.files[0])});
+$('swap').onclick=()=>{[$('ink').value,$('bg').value]=[$('bg').value,$('ink').value];$('theme').value='';update()};
+$('png').onclick=()=>out.toBlob(b=>save(b,'dither.png'));
+$('txt').onclick=()=>save(new Blob([text],{type:'text/plain'}),'ascii.txt');
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(text);$('copy').textContent='Testo copiato'}
+  catch{$('copy').textContent='Copia bloccata: usa Salva TXT'}
+  setTimeout(()=>$('copy').textContent='Copia testo ASCII',1800);
+};
+$('reset').onclick=()=>{for(const p of P)$(p[0]).value=p[5];update()};
+update();
+</script>
+</body>
+</html>
