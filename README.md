@@ -4,7 +4,7 @@ Turn your photos into ASCII, dither or pixel art, right in your browser.
 Made by Vito Gambino (vitozzolo)
 
 HOW TO OPEN IT
-Online:  https://vitozzolo.github.io/dither/
+Online:  https://vitozzolo.github.io/Dither/
 Offline: download index.html and open it in any modern browser.
 
 HOW TO USE IT
